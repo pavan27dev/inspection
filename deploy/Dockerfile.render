@@ -19,6 +19,7 @@ RUN pnpm --filter @hi/web build
 
 FROM caddy:2-alpine AS runtime
 RUN apk add --no-cache nodejs npm chromium font-liberation font-noto font-noto-emoji tini su-exec ca-certificates
+RUN addgroup -S node && adduser -S -G node node
 ENV NODE_ENV=production \
     REPORT_BROWSER_PATH=/usr/bin/chromium \
     REPORT_BROWSER_NO_SANDBOX=true \
