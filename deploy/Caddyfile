@@ -17,6 +17,12 @@
 	}
 
 	# The web app.
+	@root path /
+	handle @root {
+		root * {$WEB_ROOT:/srv}
+		rewrite * /index.html
+		file_server
+	}
 	handle {
 		root * {$WEB_ROOT:/srv}
 
