@@ -27,6 +27,7 @@ ENV NODE_ENV=production \
     STORAGE_LOCAL_DIR=/data/storage \
     PORT=10000
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /repo/apps/web/dist /srv
 COPY --from=build --chown=node:node /repo /repo
 RUN mkdir -p /data/storage && chown -R node:node /data
 EXPOSE 80
