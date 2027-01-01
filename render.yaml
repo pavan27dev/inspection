@@ -40,8 +40,6 @@ services:
         value: :80
       - key: API_UPSTREAM
         value: localhost:10000
-      - key: MAX_UPLOAD_MB
-        value: 8
       - key: SEED_SUPER_ADMIN_NAME
         sync: false
       - key: SEED_SUPER_ADMIN_EMAIL
