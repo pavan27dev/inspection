@@ -32,4 +32,4 @@ COPY --from=build --chown=node:node /repo /repo
 RUN mkdir -p /data/storage && chown -R node:node /data
 EXPOSE 80
 ENTRYPOINT ["tini", "--"]
-CMD ["sh", "-c", "su-exec node sh -c 'cd /repo/apps/api && ./node_modules/.bin/prisma migrate deploy && ./node_modules/.bin/tsx prisma/seed.ts && node dist/main.js' & exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"]
+CMD ["sh", "-c", "su-exec node sh -c 'cd /repo/apps/api && ./node_modules/.bin/prisma migrate deploy && ./node_modules/.bin/tsx prisma/seed.ts && PORT=10000 node dist/main.js' & exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"]
