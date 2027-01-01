@@ -1,0 +1,870 @@
+// Home Inspection Management System
+// Modules 1 to 4: identity, B2B structure, B2C bookings, inspections, checklist and answers, reports, activity log, notifications.
+// Checklist, answers, images and water-quality tables arrive with the inspection module.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum RoleKey {
+  SUPER_ADMIN
+  ADMIN
+  ENGINEER
+
+  @@map("role_key")
+}
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  DEACTIVATED
+
+  @@map("user_status")
+}
+
+enum ProjectType {
+  VILLA
+  APARTMENT
+  BOTH
+
+  @@map("project_type")
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+
+  @@map("project_status")
+}
+
+enum B2cPropertyType {
+  BHK_1
+  BHK_2
+  BHK_3
+  BHK_3_PLUS
+  VILLA
+
+  @@map("b2c_property_type")
+}
+
+enum BookingStatus {
+  ACTIVE
+  CANCELLED
+
+  @@map("booking_status")
+}
+
+enum InspectionSource {
+  B2B
+  B2C
+
+  @@map("inspection_source")
+}
+
+enum InspectionKind {
+  INITIAL
+  REINSPECTION
+
+  @@map("inspection_kind")
+}
+
+enum InspectionStatus {
+  NOT_ASSIGNED
+  ASSIGNED
+  IN_PROGRESS
+  SUBMITTED
+  UNDER_REVIEW
+  COMPLETED
+  REINSPECTION_REQUIRED
+  CANCELLED
+
+  @@map("inspection_status")
+}
+
+enum ChecklistStatus {
+  DRAFT
+  PUBLISHED
+  RETIRED
+
+  @@map("checklist_status")
+}
+
+enum QuestionSeverity {
+  SIGNIFICANT
+  MODERATE
+  AESTHETIC
+
+  @@map("question_severity")
+}
+
+enum AnswerChoice {
+  SATISFACTORY
+  DEFECT
+  OTHERS
+  NOT_APPLICABLE
+
+  @@map("answer_choice")
+}
+
+enum ReportStatus {
+  QUEUED
+  PROCESSING
+  READY
+  FAILED
+
+  @@map("report_status")
+}
+
+// ---------------------------------------------------------------------------
+// Identity and access
+// ---------------------------------------------------------------------------
+
+model Role {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key       RoleKey  @unique
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  users       User[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key         String   @unique
+  description String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id                 String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name               String
+  /// Always stored lower-cased.
+  email              String     @unique
+  /// E.164, for example +919876543210.
+  phone              String?    @unique
+  passwordHash       String     @map("password_hash")
+  roleId             String     @map("role_id") @db.Uuid
+  status             UserStatus @default(ACTIVE)
+  mustChangePassword Boolean    @default(false) @map("must_change_password")
+  lastLoginAt        DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  createdById        String?    @map("created_by_id") @db.Uuid
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  role         Role   @relation(fields: [roleId], references: [id])
+  createdBy    User?  @relation("UserCreatedBy", fields: [createdById], references: [id])
+  createdUsers User[] @relation("UserCreatedBy")
+
+  sessions                 UserSession[]
+  createdProjects          Project[]              @relation("ProjectCreatedBy")
+  projectAdmins            ProjectAdmin[]         @relation("ProjectAdminUser")
+  projectAdminsAssigned    ProjectAdmin[]         @relation("ProjectAdminAssignedBy")
+  projectEngineers         ProjectEngineer[]      @relation("ProjectEngineerUser")
+  projectEngineersAssigned ProjectEngineer[]      @relation("ProjectEngineerAssignedBy")
+  bookingsAssigned         B2cBooking[]           @relation("BookingAssignedAdmin")
+  bookingsCreated          B2cBooking[]           @relation("BookingCreatedBy")
+  inspectionsCreated       Inspection[]           @relation("InspectionCreatedBy")
+  assignments              InspectionAssignment[] @relation("AssignmentEngineer")
+  assignmentsMade          InspectionAssignment[] @relation("AssignmentAssignedBy")
+  reportsGenerated         InspectionReport[]     @relation("ReportGeneratedBy")
+  activityLogs             ActivityLog[]
+  notifications            Notification[]
+  inspectionsReviewed      Inspection[]           @relation("InspectionReviewedBy")
+  answersGiven             InspectionAnswer[]
+  filesUploaded            StoredFile[]
+  photosUploaded           InspectionPhoto[]
+  spacePictures            SpacePicture[]
+  waterReadings            WaterReading[]
+  aiSuggestionsRequested   AiSuggestion[]         @relation("AiSuggestionRequestedBy")
+  aiSuggestionsDecided     AiSuggestion[]         @relation("AiSuggestionDecidedBy")
+  messagesCreated          OutboundMessage[]      @relation("MessageCreatedBy")
+  settingsUpdated          AppSetting[]           @relation("SettingUpdatedBy")
+
+  @@index([roleId, status])
+  @@map("users")
+}
+
+model UserSession {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  /// All sessions created by rotating one login share a family.
+  familyId         String    @map("family_id") @db.Uuid
+  /// SHA-256 of the refresh token. The token itself is never stored.
+  refreshTokenHash String    @unique @map("refresh_token_hash")
+  userAgent        String?   @map("user_agent")
+  ip               String?
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("user_sessions")
+}
+
+// ---------------------------------------------------------------------------
+// B2B structure
+// ---------------------------------------------------------------------------
+
+model Project {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String        @unique
+  name        String
+  type        ProjectType
+  location    String?
+  address     String
+  pinCode     String        @map("pin_code")
+  city        String
+  state       String
+  country     String        @default("India")
+  logoKey     String?       @map("logo_key")
+  status      ProjectStatus @default(ACTIVE)
+  logoFileId  String?       @unique @map("logo_file_id") @db.Uuid
+  createdById String?       @map("created_by_id") @db.Uuid
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy User?             @relation("ProjectCreatedBy", fields: [createdById], references: [id])
+  admins    ProjectAdmin[]
+  engineers ProjectEngineer[]
+  towers    Tower[]
+  units     Unit[]
+
+  logoFile StoredFile? @relation("ProjectLogo", fields: [logoFileId], references: [id])
+
+  @@index([createdAt])
+  @@index([status])
+  @@map("projects")
+}
+
+model ProjectAdmin {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId          String   @map("project_id") @db.Uuid
+  userId             String   @map("user_id") @db.Uuid
+  canManageEngineers Boolean  @default(false) @map("can_manage_engineers")
+  assignedById       String?  @map("assigned_by_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user       User    @relation("ProjectAdminUser", fields: [userId], references: [id], onDelete: Cascade)
+  assignedBy User?   @relation("ProjectAdminAssignedBy", fields: [assignedById], references: [id])
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_admins")
+}
+
+model ProjectEngineer {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId    String   @map("project_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  assignedById String?  @map("assigned_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user       User    @relation("ProjectEngineerUser", fields: [userId], references: [id], onDelete: Cascade)
+  assignedBy User?   @relation("ProjectEngineerAssignedBy", fields: [assignedById], references: [id])
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_engineers")
+}
+
+model Tower {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  name      String
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  floors  Floor[]
+
+  @@unique([projectId, name])
+  @@map("towers")
+}
+
+model Floor {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  towerId     String   @map("tower_id") @db.Uuid
+  floorNumber Int      @map("floor_number")
+  label       String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tower Tower  @relation(fields: [towerId], references: [id], onDelete: Cascade)
+  units Unit[]
+
+  @@unique([towerId, floorNumber])
+  @@map("floors")
+}
+
+model Unit {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Denormalised from floor -> tower -> project so project-level counts need one join.
+  projectId  String   @map("project_id") @db.Uuid
+  floorId    String   @map("floor_id") @db.Uuid
+  unitNumber String   @map("unit_number")
+  unitType   String?  @map("unit_type")
+  bedrooms   Int?
+  bathrooms  Int?
+  sizeSqft   Int?     @map("size_sqft")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  floor       Floor        @relation(fields: [floorId], references: [id], onDelete: Cascade)
+  inspections Inspection[]
+
+  @@unique([floorId, unitNumber])
+  @@index([projectId])
+  @@map("units")
+}
+
+// ---------------------------------------------------------------------------
+// B2C
+// ---------------------------------------------------------------------------
+
+model B2cCustomer {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  phone     String
+  email     String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  bookings B2cBooking[]
+
+  @@index([phone])
+  @@map("b2c_customers")
+}
+
+model B2cBooking {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// B2C01, B2C02 ... taken from the b2c_booking_code_seq sequence.
+  bookingCode     String          @unique @map("booking_code")
+  customerId      String          @map("customer_id") @db.Uuid
+  address         String
+  unitNumber      String?         @map("unit_number")
+  projectName     String?         @map("project_name")
+  locality        String?
+  landmark        String?
+  city            String
+  state           String
+  pinCode         String          @map("pin_code")
+  propertyType    B2cPropertyType @map("property_type")
+  sizeSqft        Int?            @map("size_sqft")
+  floorPlanKey    String?         @map("floor_plan_key")
+  inspectionDate  DateTime        @map("inspection_date") @db.Date
+  /// 24-hour HH:mm in the business timezone.
+  inspectionTime  String?         @map("inspection_time")
+  status          BookingStatus   @default(ACTIVE)
+  assignedAdminId String?         @map("assigned_admin_id") @db.Uuid
+  floorPlanFileId String?         @unique @map("floor_plan_file_id") @db.Uuid
+  createdById     String?         @map("created_by_id") @db.Uuid
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  customer      B2cCustomer  @relation(fields: [customerId], references: [id])
+  assignedAdmin User?        @relation("BookingAssignedAdmin", fields: [assignedAdminId], references: [id])
+  createdBy     User?        @relation("BookingCreatedBy", fields: [createdById], references: [id])
+  inspections   Inspection[]
+
+  floorPlanFile StoredFile? @relation("BookingFloorPlan", fields: [floorPlanFileId], references: [id])
+
+  @@index([customerId])
+  @@index([assignedAdminId])
+  @@index([inspectionDate])
+  @@map("b2c_bookings")
+}
+
+// ---------------------------------------------------------------------------
+// Inspections and reports
+// ---------------------------------------------------------------------------
+
+model Inspection {
+  id                 String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code               String           @unique
+  source             InspectionSource
+  kind               InspectionKind   @default(INITIAL)
+  /// Exactly one of unitId and bookingId is set. Enforced by a check constraint.
+  unitId             String?          @map("unit_id") @db.Uuid
+  bookingId          String?          @map("booking_id") @db.Uuid
+  parentInspectionId String?          @map("parent_inspection_id") @db.Uuid
+  sequenceNo         Int              @default(1) @map("sequence_no")
+  status             InspectionStatus @default(NOT_ASSIGNED)
+  scheduledAt        DateTime?        @map("scheduled_at") @db.Timestamptz(3)
+  startedAt          DateTime?        @map("started_at") @db.Timestamptz(3)
+  submittedAt        DateTime?        @map("submitted_at") @db.Timestamptz(3)
+  completedAt        DateTime?        @map("completed_at") @db.Timestamptz(3)
+  cancelledAt        DateTime?        @map("cancelled_at") @db.Timestamptz(3)
+  actualScore        Decimal?         @map("actual_score") @db.Decimal(10, 4)
+  maxScore           Decimal?         @map("max_score") @db.Decimal(10, 4)
+  /// 0.000 to 5.000, written only by the scoring service.
+  overallRating      Decimal?         @map("overall_rating") @db.Decimal(4, 3)
+  createdById        String?          @map("created_by_id") @db.Uuid
+  /// The checklist the inspection was started with. It never changes afterwards.
+  checklistVersionId String?          @map("checklist_version_id") @db.Uuid
+  /// Why a reviewer sent the inspection back to the engineer.
+  returnNote         String?          @map("return_note")
+  /// For a re-inspection: what the office asked to be checked again.
+  requestNote        String?          @map("request_note")
+  reviewedAt         DateTime?        @map("reviewed_at") @db.Timestamptz(3)
+  reviewedById       String?          @map("reviewed_by_id") @db.Uuid
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  checklistVersion ChecklistVersion? @relation(fields: [checklistVersionId], references: [id])
+  reviewedBy       User?             @relation("InspectionReviewedBy", fields: [reviewedById], references: [id])
+  spaces           InspectionSpace[]
+  waterReadings    WaterReading[]
+
+  unit          Unit?                  @relation(fields: [unitId], references: [id])
+  booking       B2cBooking?            @relation(fields: [bookingId], references: [id])
+  parent        Inspection?            @relation("InspectionParent", fields: [parentInspectionId], references: [id])
+  reinspections Inspection[]           @relation("InspectionParent")
+  createdBy     User?                  @relation("InspectionCreatedBy", fields: [createdById], references: [id])
+  assignments   InspectionAssignment[]
+  reports       InspectionReport[]
+  messages      OutboundMessage[]
+
+  @@index([status, scheduledAt])
+  @@index([source, scheduledAt])
+  @@index([unitId])
+  @@index([bookingId])
+  @@index([parentInspectionId])
+  @@index([createdAt])
+  @@index([checklistVersionId])
+  @@map("inspections")
+}
+
+model InspectionAssignment {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  inspectionId String    @map("inspection_id") @db.Uuid
+  engineerId   String    @map("engineer_id") @db.Uuid
+  assignedById String?   @map("assigned_by_id") @db.Uuid
+  assignedAt   DateTime  @default(now()) @map("assigned_at") @db.Timestamptz(3)
+  /// Null while the assignment is active. A partial unique index allows one active row per inspection.
+  unassignedAt DateTime? @map("unassigned_at") @db.Timestamptz(3)
+
+  inspection Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  engineer   User       @relation("AssignmentEngineer", fields: [engineerId], references: [id])
+  assignedBy User?      @relation("AssignmentAssignedBy", fields: [assignedById], references: [id])
+
+  @@index([inspectionId])
+  @@index([engineerId])
+  @@map("inspection_assignments")
+}
+
+model InspectionReport {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  inspectionId  String       @map("inspection_id") @db.Uuid
+  versionNo     Int          @map("version_no")
+  status        ReportStatus @default(QUEUED)
+  pdfKey        String?      @map("pdf_key")
+  /// Every score and rule value used, frozen at generation time.
+  scoreSnapshot Json?        @map("score_snapshot")
+  generatedById String?      @map("generated_by_id") @db.Uuid
+  generatedAt   DateTime?    @map("generated_at") @db.Timestamptz(3)
+  error         String?
+  pdfSizeBytes  Int?         @map("pdf_size_bytes")
+  pageCount     Int?         @map("page_count")
+  /// How many times a worker has picked this report up. A report that keeps failing is given up on.
+  attempts      Int          @default(0)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  inspection  Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  generatedBy User?      @relation("ReportGeneratedBy", fields: [generatedById], references: [id])
+  messages    OutboundMessage[]
+
+  @@unique([inspectionId, versionNo])
+  @@index([generatedAt])
+  @@index([createdAt])
+  @@index([status, createdAt])
+  @@map("inspection_reports")
+}
+
+// ---------------------------------------------------------------------------
+// Audit
+// ---------------------------------------------------------------------------
+
+model ActivityLog {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  projectId  String?  @map("project_id") @db.Uuid
+  metadata   Json?
+  ip         String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([projectId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("activity_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+model Notification {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  /// One of NOTIFICATION_TYPES in the shared contracts package.
+  type       String
+  title      String
+  body       String
+  entityType String?   @map("entity_type")
+  entityId   String?   @map("entity_id")
+  readAt     DateTime? @map("read_at") @db.Timestamptz(3)
+  /// Set on notifications that must exist only once, such as the reminder for one inspection on one day.
+  dedupeKey  String?   @unique @map("dedupe_key")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+enum MessageChannel {
+  EMAIL
+  SMS
+
+  @@map("message_channel")
+}
+
+enum MessageStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+
+  @@map("message_status")
+}
+
+/// Emails and SMS messages waiting to be sent, and the record of those that were.
+model OutboundMessage {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  channel      MessageChannel
+  /// NOTIFICATION, REPORT or TEST.
+  kind         String
+  toAddress    String         @map("to_address")
+  subject      String?
+  body         String
+  /// The report sent as an attachment, for kind REPORT.
+  reportId     String?        @map("report_id") @db.Uuid
+  inspectionId String?        @map("inspection_id") @db.Uuid
+  status       MessageStatus  @default(QUEUED)
+  attempts     Int            @default(0)
+  error        String?
+  createdById  String?        @map("created_by_id") @db.Uuid
+  sentAt       DateTime?      @map("sent_at") @db.Timestamptz(3)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  report     InspectionReport? @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  inspection Inspection?       @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  createdBy  User?             @relation("MessageCreatedBy", fields: [createdById], references: [id])
+
+  @@index([status, createdAt])
+  @@index([inspectionId, createdAt])
+  @@map("outbound_messages")
+}
+
+/// Settings the Super Admin changes from the Settings screen. Secrets are never kept here.
+model AppSetting {
+  key         String   @id
+  value       Json
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  updatedBy User? @relation("SettingUpdatedBy", fields: [updatedById], references: [id])
+
+  @@map("app_settings")
+}
+
+// ---------------------------------------------------------------------------
+// Checklist and answers
+// ---------------------------------------------------------------------------
+
+model ChecklistVersion {
+  id           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  versionNo    Int             @unique @map("version_no")
+  name         String
+  /// SHA-256 of the workbook the questions were read from.
+  sourceSha256 String          @unique @map("source_sha256")
+  status       ChecklistStatus @default(DRAFT)
+  /// Severity weights, the star scale and the default spaces, as read from the workbook.
+  rules        Json
+  publishedAt  DateTime?       @map("published_at") @db.Timestamptz(3)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  templates   ChecklistTemplate[]
+  inspections Inspection[]
+
+  @@map("checklist_versions")
+}
+
+model ChecklistTemplate {
+  id            String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  versionId     String @map("version_id") @db.Uuid
+  key           String
+  name          String
+  sourceSheet   String @map("source_sheet")
+  sortOrder     Int    @map("sort_order")
+  questionCount Int    @map("question_count")
+
+  version   ChecklistVersion    @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  questions ChecklistQuestion[]
+  spaces    InspectionSpace[]
+
+  @@unique([versionId, key])
+  @@map("checklist_templates")
+}
+
+model ChecklistQuestion {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  templateId     String           @map("template_id") @db.Uuid
+  sortOrder      Int              @map("sort_order")
+  /// The question's S. No. in the workbook.
+  sourceNo       Int              @map("source_no")
+  parameter      String
+  defectCategory String?          @map("defect_category")
+  text           String
+  severity       QuestionSeverity
+  /// The most the question can score, frozen from the workbook's weight for its severity.
+  weight         Decimal          @db.Decimal(4, 2)
+  /// Defect descriptions, mildest first.
+  levels         Json
+  levelCount     Int              @map("level_count")
+
+  template ChecklistTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  answers  InspectionAnswer[]
+  photos   InspectionPhoto[]
+
+  @@unique([templateId, sortOrder])
+  @@map("checklist_questions")
+}
+
+model InspectionSpace {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  inspectionId  String   @map("inspection_id") @db.Uuid
+  templateId    String   @map("template_id") @db.Uuid
+  name          String
+  sortOrder     Int      @map("sort_order")
+  questionCount Int      @map("question_count")
+  answeredCount Int      @default(0) @map("answered_count")
+  defectCount   Int      @default(0) @map("defect_count")
+  actualScore   Decimal  @default(0) @map("actual_score") @db.Decimal(10, 4)
+  maxScore      Decimal  @default(0) @map("max_score") @db.Decimal(10, 4)
+  /// Written only by the scoring service.
+  rating        Decimal? @db.Decimal(8, 6)
+  /// Area rows, dimensions, materials and brands of the space, as the engineer recorded them.
+  details       Json?
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  inspection Inspection         @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  template   ChecklistTemplate  @relation(fields: [templateId], references: [id])
+  answers    InspectionAnswer[]
+  photos     InspectionPhoto[]
+  pictures   SpacePicture[]
+
+  @@unique([inspectionId, name])
+  @@map("inspection_spaces")
+}
+
+model InspectionAnswer {
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  spaceId      String       @map("space_id") @db.Uuid
+  questionId   String       @map("question_id") @db.Uuid
+  choice       AnswerChoice
+  /// 1 is the mildest level. Set only for a defect; a check constraint enforces it.
+  defectLevel  Int?         @map("defect_level")
+  remarks      String?
+  /// Written only by the scoring service. Null for Not applicable.
+  score        Decimal?     @db.Decimal(8, 6)
+  maxScore     Decimal?     @map("max_score") @db.Decimal(4, 2)
+  answeredById String?      @map("answered_by_id") @db.Uuid
+  answeredAt   DateTime     @default(now()) @map("answered_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  space      InspectionSpace   @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  question   ChecklistQuestion @relation(fields: [questionId], references: [id])
+  answeredBy User?             @relation(fields: [answeredById], references: [id])
+
+  @@unique([spaceId, questionId])
+  @@index([questionId])
+  @@map("inspection_answers")
+}
+
+// ---------------------------------------------------------------------------
+// Uploaded files
+// ---------------------------------------------------------------------------
+
+/// One uploaded file. The bytes live in storage under `storageKey`; this row is the only way to reach them.
+model StoredFile {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  storageKey   String   @unique @map("storage_key")
+  contentType  String   @map("content_type")
+  sizeBytes    Int      @map("size_bytes")
+  uploadedById String?  @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  uploadedBy User?            @relation(fields: [uploadedById], references: [id])
+  photo      InspectionPhoto?
+  spacePicture SpacePicture?
+  waterOf    WaterReading?
+  logoOf     Project?         @relation("ProjectLogo")
+  planOf     B2cBooking?      @relation("BookingFloorPlan")
+
+  @@map("stored_files")
+}
+
+/// A photo an engineer attached to one question in one space.
+model InspectionPhoto {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  spaceId      String   @map("space_id") @db.Uuid
+  questionId   String   @map("question_id") @db.Uuid
+  fileId       String   @unique @map("file_id") @db.Uuid
+  /// Chosen by the phone before upload, so a photo sent twice after a dropped connection is stored once.
+  clientId     String?  @unique @map("client_id") @db.Uuid
+  uploadedById String?  @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  space      InspectionSpace   @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  question   ChecklistQuestion @relation(fields: [questionId], references: [id])
+  file       StoredFile        @relation(fields: [fileId], references: [id])
+  uploadedBy User?             @relation(fields: [uploadedById], references: [id])
+  suggestions AiSuggestion[]
+
+  @@index([spaceId, questionId])
+  @@map("inspection_photos")
+}
+
+/// A general picture of a space (up to four), shown at the start of that space in the report.
+model SpacePicture {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  spaceId      String   @map("space_id") @db.Uuid
+  fileId       String   @unique @map("file_id") @db.Uuid
+  uploadedById String?  @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  space      InspectionSpace @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  file       StoredFile      @relation(fields: [fileId], references: [id])
+  uploadedBy User?           @relation(fields: [uploadedById], references: [id])
+
+  @@index([spaceId, createdAt])
+  @@map("space_pictures")
+}
+
+enum WaterParameter {
+  PH
+  TDS
+  HARDNESS
+  CHLORINE
+
+  @@map("water_parameter")
+}
+
+/// One water quality reading of an inspection: a value and a picture of the meter or test kit.
+/// There are no limits and no pass or fail; the reading is recorded as it was taken.
+model WaterReading {
+  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  inspectionId String         @map("inspection_id") @db.Uuid
+  parameter    WaterParameter
+  value        Decimal?       @db.Decimal(10, 3)
+  imageFileId  String?        @unique @map("image_file_id") @db.Uuid
+  recordedById String?        @map("recorded_by_id") @db.Uuid
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  inspection Inspection  @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  imageFile  StoredFile? @relation(fields: [imageFileId], references: [id])
+  recordedBy User?       @relation(fields: [recordedById], references: [id])
+
+  @@unique([inspectionId, parameter])
+  @@map("water_readings")
+}
+
+enum AiConfidence {
+  LOW
+  MEDIUM
+  HIGH
+
+  @@map("ai_confidence")
+}
+
+enum AiDecision {
+  PENDING
+  ACCEPTED
+  EDITED
+  REJECTED
+
+  @@map("ai_decision")
+}
+
+/// What an AI model proposed for one photo. A suggestion never writes an answer:
+/// the answer changes only through the engineer's recorded decision.
+model AiSuggestion {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  photoId         String        @map("photo_id") @db.Uuid
+  provider        String
+  model           String
+  /// Null when the model could not tell from the photo.
+  suggestedChoice AnswerChoice? @map("suggested_choice")
+  suggestedLevel  Int?          @map("suggested_level")
+  description     String
+  confidence      AiConfidence
+  imageNote       String?       @map("image_note")
+  decision        AiDecision    @default(PENDING)
+  requestedById   String?       @map("requested_by_id") @db.Uuid
+  decidedById     String?       @map("decided_by_id") @db.Uuid
+  decidedAt       DateTime?     @map("decided_at") @db.Timestamptz(3)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  photo       InspectionPhoto @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  requestedBy User?           @relation("AiSuggestionRequestedBy", fields: [requestedById], references: [id])
+  decidedBy   User?           @relation("AiSuggestionDecidedBy", fields: [decidedById], references: [id])
+
+  @@index([photoId, createdAt])
+  @@map("ai_suggestions")
+}

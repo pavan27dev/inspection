@@ -1,0 +1,13 @@
+# Nothing built or secret from the developer's machine goes into the images.
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+apps/api/src/generated
+apps/api/storage
+**/*.tsbuildinfo
+**/coverage
+.git
+deploy/.env
+deploy/backups

@@ -1,0 +1,77 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens for all three role dashboards.
+ * Light surfaces, one blue and one green accent, and a small set of status colours.
+ * The chart colours (brand, leaf, amber, violet) were checked together for
+ * colour-vision-deficiency separation; keep them in this order when adding series.
+ */
+@theme {
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --color-canvas: #f4f7fa;
+  --color-surface: #ffffff;
+  --color-sunken: #f8fafc;
+  --color-ink: #14212b;
+  --color-ink-soft: #334452;
+  --color-muted: #5a6b7a;
+  --color-line: #e2e8ee;
+  --color-line-strong: #cbd5df;
+
+  --color-brand: #257de0;
+  --color-brand-strong: #1b64be;
+  --color-brand-tint: #eaf3fd;
+
+  --color-leaf: #00b894;
+  --color-leaf-strong: #0a705b;
+  --color-leaf-tint: #e2f7f1;
+
+  --color-amber: #f2a600;
+  --color-amber-strong: #7d5200;
+  --color-amber-tint: #fef3d9;
+
+  --color-violet: #6a4ce2;
+  --color-violet-strong: #4a33b0;
+  --color-violet-tint: #efecfd;
+
+  --color-danger: #dc3c3d;
+  --color-danger-strong: #a92526;
+  --color-danger-tint: #fdecec;
+
+  --color-idle: #b6c1cc;
+  --color-idle-tint: #eef2f5;
+
+  --radius-card: 0.875rem;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-canvas font-sans text-ink antialiased;
+    font-feature-settings: 'ss01' on;
+  }
+
+  /* One visible keyboard focus style everywhere. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+
+  /* Figures line up in columns. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

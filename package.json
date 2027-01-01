@@ -1,0 +1,19 @@
+{
+  "name": "home-inspection",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "predev": "pnpm --filter @hi/contracts build",
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm --filter @hi/contracts build && pnpm --filter @hi/api build && pnpm --filter @hi/web build",
+    "typecheck": "pnpm --filter @hi/contracts build && pnpm -r typecheck",
+    "test": "pnpm --filter @hi/api test",
+    "test:e2e": "pnpm --filter @hi/api test:e2e",
+    "db:up": "docker compose up -d postgres",
+    "db:generate": "pnpm --filter @hi/api db:generate",
+    "db:migrate": "pnpm --filter @hi/api db:migrate",
+    "db:seed": "pnpm --filter @hi/api db:seed"
+  }
+}

@@ -1,0 +1,40 @@
+# Runs on every push and pull request: types, unit tests, API tests against a real PostgreSQL, and both builds.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: inspection
+          POSTGRES_PASSWORD: inspection
+          POSTGRES_DB: home_inspection_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U inspection -d home_inspection_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://inspection:inspection@localhost:5432/home_inspection_test
+      TEST_DATABASE_URL: postgresql://inspection:inspection@localhost:5432/home_inspection_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - run: pnpm typecheck
+      - run: pnpm test
+      # The report tests print real PDFs with the Chrome that the runner already has.
+      - run: pnpm test:e2e
+      - run: pnpm build

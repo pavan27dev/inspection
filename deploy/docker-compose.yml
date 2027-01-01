@@ -1,0 +1,135 @@
+# The whole installation on one Linux server.
+#
+#   db      PostgreSQL. Reachable only from the other containers, never from the internet.
+#   setup   Runs once at every start: brings the database up to date and creates the first Super Admin.
+#   api     The API. Also prints the PDF reports and sends the emails and reminders.
+#   web     HTTPS, the web app, and /api passed on to the API. The only container the internet reaches.
+#   backup  Saves the database every night into deploy/backups.
+#
+# First start, from the project folder:
+#   cp deploy/.env.example deploy/.env      (then fill it in)
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+
+name: home-inspection
+
+x-api-environment: &api-environment
+  NODE_ENV: production
+  DATABASE_URL: postgresql://inspection:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}@db:5432/home_inspection
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in deploy/.env}
+  WEB_ORIGIN: https://${DOMAIN:?Set DOMAIN in deploy/.env}
+  WEB_PUBLIC_URL: https://${DOMAIN}
+  # One proxy (the web container) stands in front of the API.
+  TRUST_PROXY: '1'
+  COOKIE_SAMESITE: lax
+  APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-8}
+  STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+  S3_BUCKET: ${S3_BUCKET:-}
+  S3_REGION: ${S3_REGION:-}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-none}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  MAIL_FROM: ${MAIL_FROM:-}
+  AI_PROVIDER: ${AI_PROVIDER:-none}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  AI_MODEL: ${AI_MODEL:-}
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: inspection
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: home_inspection
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U inspection -d home_inspection']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  setup:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: api
+    image: home-inspection-api
+    restart: 'no'
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *api-environment
+      SEED_SUPER_ADMIN_NAME: ${SEED_SUPER_ADMIN_NAME:-}
+      SEED_SUPER_ADMIN_EMAIL: ${SEED_SUPER_ADMIN_EMAIL:-}
+      SEED_SUPER_ADMIN_PHONE: ${SEED_SUPER_ADMIN_PHONE:-}
+      SEED_SUPER_ADMIN_PASSWORD: ${SEED_SUPER_ADMIN_PASSWORD:-}
+    # Both steps are safe to repeat: finished migrations are skipped, and an existing Super Admin is left alone.
+    command: ['sh', '-c', './node_modules/.bin/prisma migrate deploy && ./node_modules/.bin/tsx prisma/seed.ts']
+
+  api:
+    image: home-inspection-api
+    restart: unless-stopped
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      <<: *api-environment
+    volumes:
+      - storage:/data/storage
+    # Room for the browser that prints the reports.
+    shm_size: 1gb
+    # Time to finish a request or a report before the container is stopped.
+    stop_grace_period: 45s
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+    image: home-inspection-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      SITE_ADDRESS: ${DOMAIN}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-8}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      # The HTTPS certificates. Losing this volume only means new certificates are fetched.
+      - caddy-data:/data
+      - caddy-config:/config
+
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: inspection
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: home_inspection
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-20}
+    volumes:
+      - ./backups:/backups
+      - ./backup.sh:/usr/local/bin/backup.sh:ro
+    entrypoint: ['bash', '/usr/local/bin/backup.sh', 'loop']
+
+volumes:
+  db-data:
+  storage:
+  caddy-data:
+  caddy-config:
