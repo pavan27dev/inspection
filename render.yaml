@@ -3,8 +3,7 @@ services:
     name: home-inspection-api-pavan27
     runtime: docker
     plan: free
-    dockerfilePath: ./deploy/Dockerfile
-    dockerfileTarget: api
+    dockerfilePath: ./deploy/Dockerfile.api
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_ENV
@@ -50,8 +49,7 @@ services:
     name: home-inspection-web-pavan27
     runtime: docker
     plan: free
-    dockerfilePath: ./deploy/Dockerfile
-    dockerfileTarget: web
+    dockerfilePath: ./deploy/Dockerfile.web
     healthCheckPath: /
     envVars:
       - key: SITE_ADDRESS
